@@ -438,4 +438,63 @@ public class CertificateServiceIntegrationTests {
         mockMvc.perform(get("/api/certificates/my"))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    void studentCannotIssueOrRevokeCertificate() throws Exception {
+        UUID studentId = UUID.randomUUID();
+        String studentToken = generateToken(studentId, "STUDENT");
+
+        CertificateIssueRequest req = new CertificateIssueRequest();
+        req.setApplicationId(999L);
+        req.setStudentId(studentId);
+        req.setStudentName("Student");
+        req.setCourseName("CS101");
+        req.setInstitutionId(UUID.randomUUID());
+        req.setInstitutionName("MIT");
+
+        mockMvc.perform(post("/api/certificates/issue")
+                .header("Authorization", "Bearer " + studentToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(put("/api/certificates/" + UUID.randomUUID() + "/revoke")
+                .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void internalEndpointRequiresConfiguredApiKey() throws Exception {
+        UUID instId = UUID.randomUUID();
+        String instToken = generateToken(instId, "INSTITUTION");
+
+        CertificateIssueRequest req = new CertificateIssueRequest();
+        req.setApplicationId(777L);
+        req.setStudentId(UUID.randomUUID());
+        req.setStudentName("Internal Test Student");
+        req.setCourseName("Security 101");
+        req.setInstitutionId(instId);
+        req.setInstitutionName("MIT");
+
+        String json = mockMvc.perform(post("/api/certificates/issue")
+                .header("Authorization", "Bearer " + instToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+
+        String certId = objectMapper.readTree(json).get("certificateId").asText();
+
+        mockMvc.perform(get("/api/certificates/internal/" + certId))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/certificates/internal/" + certId)
+                .header("X-Internal-Service-Key", "wrong-key"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/certificates/internal/" + certId)
+                .header("X-Internal-Service-Key", "test-internal-key"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.certificateId").value(certId));
+    }
 }

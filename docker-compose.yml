@@ -1,0 +1,161 @@
+services:
+  postgresdb:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: root
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init-dbs.sql:/docker-entrypoint-initdb.d/init-dbs.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - microservices-network
+    restart: unless-stopped
+
+  eureka-server:
+    build:
+      context: ./backend/CertiVerify-Backend/eureka-server
+    image: certiverify-eureka:latest
+    ports:
+      - "8761:8761"
+    environment:
+      JAVA_TOOL_OPTIONS: -Xmx256m
+    networks:
+      - microservices-network
+    restart: unless-stopped
+
+  auth-service:
+    build:
+      context: ./backend/CertiVerify-Backend/auth-service
+    image: certiverify-auth:latest
+    ports:
+      - "8081:8081"
+    depends_on:
+      eureka-server:
+        condition: service_started
+      postgresdb:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgresdb
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: root
+      EUREKA_URL: http://eureka-server:8761/eureka/
+      JAVA_TOOL_OPTIONS: -Xmx384m
+    networks:
+      - microservices-network
+    restart: unless-stopped
+
+  application-service:
+    build:
+      context: ./backend/CertiVerify-Backend/application-service
+    image: certiverify-application:latest
+    ports:
+      - "8082:8082"
+    depends_on:
+      eureka-server:
+        condition: service_started
+      postgresdb:
+        condition: service_healthy
+    volumes:
+      - application_uploads:/app/uploads
+    environment:
+      DB_HOST: postgresdb
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: root
+      EUREKA_URL: http://eureka-server:8761/eureka/
+      JAVA_TOOL_OPTIONS: -Xmx384m
+    networks:
+      - microservices-network
+    restart: unless-stopped
+
+  certificate-service:
+    build:
+      context: ./backend/CertiVerify-Backend/certificate-service
+    image: certiverify-certificate:latest
+    ports:
+      - "8083:8083"
+    depends_on:
+      eureka-server:
+        condition: service_started
+      postgresdb:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgresdb
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: root
+      EUREKA_URL: http://eureka-server:8761/eureka/
+      VERIFICATION_BASE_URL: ${VERIFICATION_BASE_URL:-http://localhost:8080/api/verify}
+      JAVA_TOOL_OPTIONS: -Xmx384m
+    networks:
+      - microservices-network
+    restart: unless-stopped
+
+  verification-service:
+    build:
+      context: ./backend/CertiVerify-Backend/verification-service
+    image: certiverify-verification:latest
+    ports:
+      - "8084:8084"
+    depends_on:
+      eureka-server:
+        condition: service_started
+      postgresdb:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgresdb
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: root
+      EUREKA_URL: http://eureka-server:8761/eureka/
+      JAVA_TOOL_OPTIONS: -Xmx384m
+    networks:
+      - microservices-network
+    restart: unless-stopped
+
+  api-gateway:
+    build:
+      context: ./backend/CertiVerify-Backend/api-gateway
+    image: certiverify-gateway:latest
+    ports:
+      - "8080:8080"
+    depends_on:
+      - eureka-server
+      - auth-service
+      - application-service
+      - certificate-service
+      - verification-service
+    environment:
+      EUREKA_URL: http://eureka-server:8761/eureka/
+      JAVA_TOOL_OPTIONS: -Xmx384m
+    networks:
+      - microservices-network
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: ""
+    image: certiverify-frontend:latest
+    ports:
+      - "80:80"
+    depends_on:
+      - api-gateway
+    networks:
+      - microservices-network
+    restart: unless-stopped
+
+networks:
+  microservices-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  application_uploads:

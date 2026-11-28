@@ -65,4 +65,25 @@ public class SecurityIntegrationTests {
                 .exchange()
                 .expectStatus().isUnauthorized();
     }
+
+    @Test
+    public void testSwaggerUiEndpointPermitted() {
+        webClient.get().uri("/swagger-ui.html")
+                .exchange()
+                .expectStatus().is3xxRedirection();
+    }
+
+    @Test
+    public void testSwaggerConfigEndpointPermitted() {
+        webClient.get().uri("/v3/api-docs/swagger-config")
+                .exchange()
+                .expectStatus().isOk();
+    }
+
+    @Test
+    public void testServiceApiDocsRoutePermitted() {
+        webClient.get().uri("/v3/api-docs/auth-service")
+                .exchange()
+                .expectStatus().is5xxServerError();
+    }
 }

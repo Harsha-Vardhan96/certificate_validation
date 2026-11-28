@@ -3,7 +3,7 @@ import axios from 'axios'
 const STORAGE_KEY = 'certiverify_auth'
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080',
+  baseURL: import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080',
 })
 
 // Attach JWT to outgoing requests when available

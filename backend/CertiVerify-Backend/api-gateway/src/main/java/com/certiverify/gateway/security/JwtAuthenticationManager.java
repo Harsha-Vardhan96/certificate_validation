@@ -31,11 +31,15 @@ public class JwtAuthenticationManager implements ReactiveAuthenticationManager {
                 Claims claims = jwtUtil.getClaims(token);
                 String subject = claims.getSubject();
                 String role = claims.get("role", String.class);
-                
+
+                if (subject == null || subject.isBlank() || role == null || role.isBlank()) {
+                    return Mono.error(new org.springframework.security.authentication.BadCredentialsException("Invalid token claims"));
+                }
+
                 UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
                         subject,
                         null,
-                        role != null ? Collections.singletonList(new SimpleGrantedAuthority("ROLE_" + role)) : Collections.emptyList()
+                        Collections.singletonList(new SimpleGrantedAuthority("ROLE_" + role))
                 );
                 return Mono.just(auth);
             } catch (Exception e) {
