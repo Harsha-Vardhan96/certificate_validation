@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import api from '../../services/api'
 
 export default function AdminUsers() {
@@ -11,12 +11,51 @@ export default function AdminUsers() {
 
   const [errors, setErrors] = useState({})
   const [loading, setLoading] = useState(false)
-  const [successMessage, setSuccessMessage] = useState('')
+  const [successInfo, setSuccessInfo] = useState(null)
   const [serverError, setServerError] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [copiedKey, setCopiedKey] = useState(null)
+  const copyTimerRef = useRef(null)
 
   // Track accounts provisioned during the current administrative session
   const [sessionCreatedUsers, setSessionCreatedUsers] = useState([])
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current)
+      }
+    }
+  }, [])
+
+  async function handleCopyId(id, key) {
+    if (id == null) return
+    const text = String(id)
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text)
+      } else {
+        const textarea = document.createElement('textarea')
+        textarea.value = text
+        textarea.setAttribute('readonly', '')
+        textarea.style.position = 'fixed'
+        textarea.style.opacity = '0'
+        document.body.appendChild(textarea)
+        textarea.select()
+        document.execCommand('copy')
+        document.body.removeChild(textarea)
+      }
+      setCopiedKey(key)
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current)
+      }
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedKey(null)
+      }, 2000)
+    } catch {
+      // Clipboard write unavailable
+    }
+  }
 
   function validate() {
     const errs = {}
@@ -46,7 +85,7 @@ export default function AdminUsers() {
 
   async function handleSubmit(e) {
     e.preventDefault()
-    setSuccessMessage('')
+    setSuccessInfo(null)
     setServerError('')
 
     if (!validate()) return
@@ -61,17 +100,22 @@ export default function AdminUsers() {
       }
 
       const res = await api.post('/api/auth/admin/users', payload)
-      
+      const createdUserId = res.data?.userId
+
       const createdUser = {
-        name: payload.name,
-        email: payload.email,
-        role: payload.role,
+        name: res.data?.name || payload.name,
+        email: res.data?.email || payload.email,
+        role: res.data?.role || payload.role,
         createdAt: new Date().toISOString(),
-        userId: res.data?.userId,
+        userId: createdUserId,
       }
 
       setSessionCreatedUsers((prev) => [createdUser, ...prev])
-      setSuccessMessage(`User "${payload.name}" (${payload.role}) created successfully!`)
+      setSuccessInfo({
+        name: createdUser.name,
+        role: createdUser.role,
+        userId: createdUserId,
+      })
       
       // Reset form
       setFormData({
@@ -149,12 +193,34 @@ export default function AdminUsers() {
           </h2>
 
           {/* Success Banner */}
-          {successMessage && (
-            <div className="alert-success" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1.25rem' }}>
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" style={{ width: 16, height: 16, flexShrink: 0 }}>
-                <path fillRule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clipRule="evenodd" />
-              </svg>
-              <span>{successMessage}</span>
+          {successInfo && (
+            <div className="alert-success" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1.25rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" style={{ width: 16, height: 16, flexShrink: 0 }}>
+                  <path fillRule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clipRule="evenodd" />
+                </svg>
+                <span>
+                  {successInfo.role === 'INSTITUTION'
+                    ? `Institution "${successInfo.name}" created successfully!`
+                    : `User "${successInfo.name}" (${successInfo.role}) created successfully!`}
+                </span>
+                {successInfo.userId != null && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.375rem' }}>
+                    <span>{successInfo.role === 'INSTITUTION' ? 'Institution ID:' : 'User ID:'}</span>
+                    <code style={{ fontFamily: 'monospace', fontWeight: 700, background: '#dcfce7', padding: '0.125rem 0.375rem', borderRadius: 4 }}>
+                      {successInfo.userId}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyId(successInfo.userId, 'banner')}
+                      className="btn-ghost btn-sm"
+                      style={{ padding: '0.125rem 0.5rem', fontSize: '0.75rem', border: '1px solid #86efac', color: '#166534', background: '#ffffff' }}
+                    >
+                      {copiedKey === 'banner' ? 'Copied!' : 'Copy'}
+                    </button>
+                  </span>
+                )}
+              </div>
             </div>
           )}
 
@@ -334,9 +400,38 @@ export default function AdminUsers() {
                       {u.role}
                     </span>
                   </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--color-muted)' }}>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--color-muted)', marginBottom: u.userId != null ? '0.5rem' : 0 }}>
                     {u.email}
                   </div>
+                  {u.userId != null && (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', paddingTop: '0.5rem', borderTop: '1px solid var(--color-border)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', fontSize: '0.75rem' }}>
+                        <span style={{ color: 'var(--color-muted)', fontWeight: 500 }}>
+                          {u.role === 'INSTITUTION' ? 'Institution ID:' : 'User ID:'}
+                        </span>
+                        <code style={{
+                          fontFamily: 'monospace',
+                          fontSize: '0.75rem',
+                          fontWeight: 600,
+                          color: 'var(--color-heading)',
+                          background: 'var(--color-surface)',
+                          border: '1px solid var(--color-border)',
+                          padding: '0.125rem 0.375rem',
+                          borderRadius: 4,
+                        }}>
+                          {u.userId}
+                        </code>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyId(u.userId, `session-${i}`)}
+                        className="btn-ghost btn-sm"
+                        style={{ padding: '0.125rem 0.5rem', fontSize: '0.75rem', border: '1px solid var(--color-border)', background: 'var(--color-surface)' }}
+                      >
+                        {copiedKey === `session-${i}` ? 'Copied!' : 'Copy'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

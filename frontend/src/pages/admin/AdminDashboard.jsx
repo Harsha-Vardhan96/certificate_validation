@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import api from '../../services/api'
@@ -8,10 +8,46 @@ export default function AdminDashboard() {
   const [applications, setApplications] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [copiedKey, setCopiedKey] = useState(null)
+  const copyTimerRef = useRef(null)
 
   useEffect(() => {
     fetchAdminData()
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current)
+      }
+    }
   }, [])
+
+  async function handleCopyId(id, key) {
+    if (id == null) return
+    const text = String(id)
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text)
+      } else {
+        const textarea = document.createElement('textarea')
+        textarea.value = text
+        textarea.setAttribute('readonly', '')
+        textarea.style.position = 'fixed'
+        textarea.style.opacity = '0'
+        document.body.appendChild(textarea)
+        textarea.select()
+        document.execCommand('copy')
+        document.body.removeChild(textarea)
+      }
+      setCopiedKey(key)
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current)
+      }
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedKey(null)
+      }, 2000)
+    } catch {
+      // Clipboard write unavailable
+    }
+  }
 
   async function fetchAdminData() {
     setLoading(true)
@@ -42,6 +78,27 @@ export default function AdminDashboard() {
   const recentApplications = [...applications]
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
     .slice(0, 5)
+
+  const institutions = useMemo(() => {
+    const map = new Map()
+    for (const app of applications) {
+      if (app.institutionId == null) continue
+      const existing = map.get(app.institutionId)
+      if (existing) {
+        existing.applicationCount += 1
+        if (!existing.institutionName && app.institutionName) {
+          existing.institutionName = app.institutionName
+        }
+      } else {
+        map.set(app.institutionId, {
+          institutionId: app.institutionId,
+          institutionName: app.institutionName || '—',
+          applicationCount: 1,
+        })
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => Number(a.institutionId) - Number(b.institutionId))
+  }, [applications])
 
   function formatDate(dateStr) {
     if (!dateStr) return '—'
@@ -211,6 +268,83 @@ export default function AdminDashboard() {
             </div>
           </div>
 
+          {/* Platform Institutions Section */}
+          <div className="section-header" style={{ marginBottom: '0.75rem' }}>
+            <h2>Institutions ({institutions.length})</h2>
+            <Link to="/admin/users" className="btn-ghost btn-sm">
+              Provision Institution →
+            </Link>
+          </div>
+
+          {institutions.length === 0 ? (
+            <div style={{
+              background: 'var(--color-surface)',
+              border: '1px solid var(--color-border)',
+              borderRadius: 8,
+              padding: '1rem 1.25rem',
+              marginBottom: '1.5rem',
+              fontSize: '0.8125rem',
+              color: 'var(--color-muted)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '0.75rem',
+            }}>
+              <span>No institutions appear in application records yet. Provision an institution under Manage Users to obtain its ID.</span>
+              <Link to="/admin/users" className="btn btn-outline btn-sm">
+                Create Institution
+              </Link>
+            </div>
+          ) : (
+            <div className="data-table-wrap" style={{ marginBottom: '1.5rem' }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Institution</th>
+                    <th>Institution ID</th>
+                    <th style={{ textAlign: 'right' }}>Applications</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {institutions.map((inst) => (
+                    <tr key={inst.institutionId}>
+                      <td style={{ fontWeight: 500, color: 'var(--color-heading)' }}>
+                        {inst.institutionName}
+                      </td>
+                      <td>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.375rem' }}>
+                          <code style={{
+                            fontFamily: 'monospace',
+                            fontSize: '0.75rem',
+                            color: 'var(--color-heading)',
+                            background: 'var(--color-surface-alt)',
+                            border: '1px solid var(--color-border)',
+                            padding: '0.125rem 0.375rem',
+                            borderRadius: 4,
+                          }}>
+                            {inst.institutionId}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyId(inst.institutionId, `inst-${inst.institutionId}`)}
+                            className="btn-ghost btn-sm"
+                            style={{ padding: '0.125rem 0.4375rem', fontSize: '0.6875rem', border: '1px solid var(--color-border)' }}
+                          >
+                            {copiedKey === `inst-${inst.institutionId}` ? 'Copied!' : 'Copy'}
+                          </button>
+                        </div>
+                      </td>
+                      <td style={{ textAlign: 'right', color: 'var(--color-muted)' }}>
+                        {inst.applicationCount}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
           {/* Recent Applications Section */}
           <div className="section-header">
             <h2>Recent Platform Applications</h2>
@@ -237,6 +371,7 @@ export default function AdminDashboard() {
                     <th>App ID</th>
                     <th>Course / Degree</th>
                     <th>Institution</th>
+                    <th>Institution ID</th>
                     <th>Student ID</th>
                     <th>Submitted</th>
                     <th>Status</th>
@@ -253,6 +388,33 @@ export default function AdminDashboard() {
                         </span>
                       </td>
                       <td>{app.institutionName || '—'}</td>
+                      <td>
+                        {app.institutionId != null ? (
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.375rem' }}>
+                            <code style={{
+                              fontFamily: 'monospace',
+                              fontSize: '0.75rem',
+                              color: 'var(--color-heading)',
+                              background: 'var(--color-surface-alt)',
+                              border: '1px solid var(--color-border)',
+                              padding: '0.125rem 0.375rem',
+                              borderRadius: 4,
+                            }}>
+                              {app.institutionId}
+                            </code>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyId(app.institutionId, `app-${app.applicationId}`)}
+                              className="btn-ghost btn-sm"
+                              style={{ padding: '0.125rem 0.4375rem', fontSize: '0.6875rem', border: '1px solid var(--color-border)' }}
+                            >
+                              {copiedKey === `app-${app.applicationId}` ? 'Copied!' : 'Copy'}
+                            </button>
+                          </div>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
                       <td>
                         <span style={{ fontFamily: 'monospace', fontSize: '0.75rem', color: 'var(--color-muted)' }}>
                           {app.studentId ? `UID-${app.studentId}` : '—'}
